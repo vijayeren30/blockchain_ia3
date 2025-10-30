@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Medicine Authenticity Verification</title>
+    <script src="https://cdn.jsdelivr.net/npm/web3@1.8.2/dist/web3.min.js"></script>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        background: linear-gradient(135deg, #6a11cb, #2575fc);
+        color: white;
+        text-align: center;
+        padding: 40px;
+        margin: 0;
+        height: 100vh;
+      }
+      .box {
+        width: 400px;
+        margin: auto;
+        background: rgba(255, 255, 255, 0.1);
+        padding: 20px;
+        border-radius: 15px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+      }
+      input,
+      button {
+        width: 90%;
+        padding: 10px;
+        margin: 10px 0;
+        border-radius: 8px;
+        border: none;
+        outline: none;
+        font-size: 15px;
+      }
+      button {
+        background: white;
+        color: #333;
+        cursor: pointer;
+        font-weight: bold;
+        transition: 0.3s;
+      }
+      button:hover {
+        background: #00ff88;
+      }
+      #status {
+        background: rgba(255, 255, 255, 0.2);
+        padding: 10px;
+        border-radius: 8px;
+        margin-top: 10px;
+        word-wrap: break-word;
+        min-height: 40px;
+        text-align: left;
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>💊 Medicine Authenticity Verification</h1>
+    <div class="box">
+      <h3>Register Medicine</h3>
+      <input id="name" placeholder="Medicine Name" />
+      <input id="id" placeholder="Batch ID" />
+      <input id="manufacturer" placeholder="Manufacturer" />
+      <input id="expiry" placeholder="Expiry (Unix Timestamp)" />
+      <button onclick="addMedicine()">Add Medicine</button>
+
+      <h3>Verify Medicine</h3>
+      <input id="verifyId" placeholder="Enter Batch ID to Verify" />
+      <button onclick="verifyMedicine()">Verify</button>
+
+      <div id="status"></div>
+    </div>
+
+    <script>
+      // Connect directly to Ganache (no MetaMask)
+      const web3 = new Web3(
+        new Web3.providers.HttpProvider("http://127.0.0.1:7545")
+      );
+
+      // --- Your requested Contract Address ---
+      const contractAddress = "0xF6216d7C2F554629bCDB98A1A10990594554A4c2";
+      
+      // --- The ABI is REQUIRED for web3.js to work ---
+      // This ABI must match the deployed contract
+      const contractABI = [
+        {
+          inputs: [
+            {
+              internalType: "string",
+              name: "",
+              type: "string",
+            },
+          ],
+          name: "medicines",
+          outputs: [
+            {
+              internalType: "string",
+              name: "name",
+              type: "string",
+            },
+            {
+              internalType: "string",
+              name: "id",
+              type: "string",
+            },
+            {
+              internalType: "string",
+              name: "manufacturer",
+              type: "string",
+            },
+            {
+              internalType: "uint256",
+              name: "expiry",
+              type: "uint256",
+            },
+            {
+              internalType: "bool",
+              name: "isRegistered",
+              type: "bool",
+            },
+          ],
+          stateMutability: "view",
+          type: "function",
+          constant: true,
+        },
+        {
+          inputs: [
+            {
+              internalType: "string",
+              name: "_name",
+              type: "string",
+            },
+            {
+              internalType: "string",
+              name: "_id",
+              type: "string",
+            },
+            {
+              internalType: "string",
+              name: "_manufacturer",
+              type: "string",
+            },
+            {
+              internalType: "uint256",
+              name: "_expiry",
+              type: "uint256",
+            },
+          ],
+          name: "registerMedicine",
+          outputs: [],
+          stateMutability: "nonpayable",
+          type: "function",
+        },
+        {
+          inputs: [
+            {
+              internalType: "string",
+              name: "_id",
+              type: "string",
+            },
+          ],
+          name: "verifyMedicine",
+          outputs: [
+            {
+              internalType: "bool",
+              name: "",
+              type: "bool",
+            },
+            {
+              internalType: "string",
+              name: "",
+              type: "string",
+            },
+            {
+              internalType: "string",
+              name: "",
+              type: "string",
+            },
+          ],
+          stateMutability: "view",
+          type: "function",
+          constant: true,
+        },
+      ];
+      // --- End of required ABI ---
+
+      const contract = new web3.eth.Contract(contractABI, contractAddress);
+      let account;
+      const statusEl = document.getElementById("status");
+
+      async function loadAccount() {
+        try {
+          const accounts = await web3.eth.getAccounts();
+          if (!accounts.length) {
+            throw new Error("No accounts found. Is Ganache running?");
+          }
+          account = accounts[0];
+          statusEl.innerHTML = `✅ Connected to Ganache<br>Account: ${account.substring(
+            0,
+            10
+          )}...`;
+        } catch (err) {
+          statusEl.innerHTML = `❌ Failed to connect to Ganache.<br>Is it running on port 7545?`;
+          console.error(err);
+        }
+      }
+
+      async function addMedicine() {
+        const name = document.getElementById("name").value.trim();
+        const id = document.getElementById("id").value.trim();
+        const manufacturer = document.getElementById("manufacturer").value.trim();
+        const expiry = document.getElementById("expiry").value.trim();
+
+        if (!name || !id || !manufacturer || !expiry) {
+          return (statusEl.innerHTML = "⚠️ Please fill all fields!");
+        }
+
+        statusEl.innerHTML = "⏳ Registering medicine...";
+
+        try {
+          await contract.methods
+            .registerMedicine(name, id, manufacturer, expiry)
+            .send({ from: account, gas: 3000000 });
+          statusEl.innerHTML = `✅ Medicine "${name}" added successfully!`;
+        } catch (err) {
+          statusEl.innerHTML = "❌ Error: " + err.message;
+          console.error(err);
+        }
+      }
+
+      async function verifyMedicine() {
+        const verifyId = document.getElementById("verifyId").value.trim();
+        if (!verifyId)
+          return (statusEl.innerHTML = "⚠️ Enter a Batch ID!");
+
+        statusEl.innerHTML = "🔍 Verifying medicine...";
+
+        try {
+          const result = await contract.methods.verifyMedicine(verifyId).call();
+          console.log(result);
+
+          const isValid = result[0];
+          const medName = result[1];
+          const medManufacturer = result[2];
+
+          if (isValid) {
+            statusEl.innerHTML = `✅ Verified Medicine:<br>Name: ${medName}<br>Manufacturer: ${medManufacturer}`;
+          } else {
+            statusEl.innerHTML = "❌ Fake or Unregistered Medicine!";
+          }
+        } catch (err) {
+          statusEl.innerHTML = `❌ Verification Error: ${err.message}`;
+          console.error(err);
+        }
+      }
+
+      loadAccount();
+    </script>
+  </body>
+</html>
+

@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Medicine Verify Debug</title>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.10.0/dist/web3.min.js"></script>
+  <style>
+    body{font-family:Arial;margin:20px;background:#0b0b0b;color:#e8f8ff}
+    .box{background:#111;padding:18px;border-radius:8px;max-width:900px}
+    input,button{padding:8px;margin:6px}
+    pre{background:#000;padding:10px;border-radius:6px;overflow:auto}
+    .ok{color:#7CFC00}.err{color:#ff6b6b}
+  </style>
+</head>
+<body>
+  <h2>Medicine Verify — Debug Page</h2>
+  <div class="box">
+    <p><b>1) Ganache RPC:</b> http://127.0.0.1:7545 (or your RPC)</p>
+    <p><b>2) Deployed contract address used by this page:</b>
+      <span id="addr"></span>
+    </p>
+
+    <div>
+      <h3>Register (quick test)</h3>
+      <input id="r_name" placeholder="Name">
+      <input id="r_id" placeholder="Batch ID">
+      <input id="r_man" placeholder="Manufacturer">
+      <input id="r_exp" placeholder="Expiry (uint timestamp)">
+      <button id="btnRegister">Register</button>
+    </div>
+
+    <div>
+      <h3>Verify</h3>
+      <input id="v_id" placeholder="Batch ID to verify">
+      <button id="btnVerify">Verify</button>
+    </div>
+
+    <h3>Status / Debug Output</h3>
+    <div id="status"></div>
+    <h4>Console-style log</h4>
+    <pre id="log"></pre>
+    <h4>Contract methods (truncated)</h4>
+    <pre id="methods"></pre>
+    <h4>Raw verify result</h4>
+    <pre id="rawResult"></pre>
+  </div>
+
+  <script>
+    // ====== CONFIGURE THESE ======
+    const RPC = "http://127.0.0.1:7545"; // change if your Ganache uses 8545 or 7545
+    const CONTRACT_ADDRESS = "0x0c99E4670d32169348239771a09d02D665e17B0F"; // <-- put your deployed address here
+    // Replace the ABI below with the exact ABI from build/contracts/MedicineAuth.json "abi" array
+    const CONTRACT_ABI = [
+      {
+        "inputs": [
+          {"internalType":"string","name":"_name","type":"string"},
+          {"internalType":"string","name":"_id","type":"string"},
+          {"internalType":"string","name":"_manufacturer","type":"string"},
+          {"internalType":"uint256","name":"_expiry","type":"uint256"}
+        ],
+        "name":"registerMedicine",
+        "outputs":[],
+        "stateMutability":"nonpayable",
+        "type":"function"
+      },
+      {
+        "inputs":[{"internalType":"string","name":"_id","type":"string"}],
+        "name":"verifyMedicine",
+        "outputs":[
+          {"internalType":"bool","name":"","type":"bool"},
+          {"internalType":"string","name":"","type":"string"},
+          {"internalType":"string","name":"","type":"string"}
+        ],
+        "stateMutability":"view",
+        "type":"function"
+      }
+    ];
+    // ==============================
+
+    const logEl = document.getElementById('log');
+    const statusEl = document.getElementById('status');
+    const methodsEl = document.getElementById('methods');
+    const rawEl = document.getElementById('rawResult');
+    document.getElementById('addr').innerText = CONTRACT_ADDRESS;
+
+    function log(...args){
+      const line = args.map(a => (typeof a === 'object' ? JSON.stringify(a,null,2) : String(a))).join(' ');
+      logEl.textContent += line + "\n";
+      console.log(...args);
+    }
+    function setStatus(msg, ok=true){ statusEl.innerHTML = ok ? `<span class="ok">${msg}</span>` : `<span class="err">${msg}</span>`; }
+
+    let web3, contract, defaultAccount;
+
+    async function init(){
+      try{
+        web3 = new Web3(RPC);
+        log("Web3 created with RPC", RPC);
+        const bn = await web3.eth.getBlockNumber();
+        log("Connected to Ganache. Latest block:", bn);
+        const accounts = await web3.eth.getAccounts();
+        log("Accounts:", accounts);
+        defaultAccount = accounts[0] || null;
+        if(!defaultAccount) setStatus("No unlocked accounts found in Ganache - transactions will fail.", false);
+        else setStatus("Using account: " + defaultAccount);
+
+        contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+        if(!contract) { setStatus("Contract instance creation failed", false); log("Contract instance is falsy"); return; }
+        log("Contract instance created.");
+        // show list of method names to verify ABI match
+        const methodNames = Object.keys(contract.methods).slice(0,50);
+        methodsEl.textContent = methodNames.join("\n");
+        // quick guard: ensure verifyMedicine exists
+        if(typeof contract.methods.verifyMedicine !== 'function'){
+          setStatus("ERROR: contract.methods.verifyMedicine NOT found — ABI mismatch or wrong contract address.", false);
+        } else {
+          setStatus("Contract appears to have verifyMedicine method.", true);
+        }
+      }catch(err){
+        setStatus("Error connecting to RPC or initializing contract: " + err.message, false);
+        log("Init error:", err);
+      }
+    }
+
+    // Register button
+    document.getElementById('btnRegister').addEventListener('click', async()=>{
+      const name = document.getElementById('r_name').value.trim();
+      const id = document.getElementById('r_id').value.trim();
+      const man = document.getElementById('r_man').value.trim();
+      const exp = document.getElementById('r_exp').value.trim();
+      if(!name || !id){ alert("Fill name and id"); return; }
+      try{
+        setStatus("Sending register tx...");
+        const acc = defaultAccount || (await web3.eth.getAccounts())[0];
+        const tx = await contract.methods.registerMedicine(name,id,man, Number(exp||0)).send({ from: acc });
+        log("Register tx result:", tx);
+        setStatus("Register tx mined in block " + tx.receipt.blockNumber);
+      }catch(e){
+        setStatus("Register error: " + (e.message||e), false);
+        log("Register error", e);
+      }
+    });
+
+    // Verify button
+    document.getElementById('btnVerify').addEventListener('click', async()=>{
+      const id = document.getElementById('v_id').value.trim();
+      rawEl.textContent = "";
+      if(!id){ alert("Enter Batch ID"); return; }
+      try{
+        setStatus("Calling verifyMedicine...");
+        // call and capture raw
+        const result = await contract.methods.verifyMedicine(id).call();
+        log("Raw verify result (JS):", result);
+        rawEl.textContent = JSON.stringify(result, null, 2);
+        // handle result depending on structure
+        // Sometimes returned as array-like { '0':..., '1':..., ... } or as an object with named keys
+        const isRegistered = result[0] === true || result[0] === "true" || result.isRegistered === true;
+        const name = result[1] || result.name || "";
+        const manufacturer = result[2] || result.manufacturer || "";
+        if(isRegistered){
+          setStatus("Medicine FOUND ✅");
+          log(`Verified — name: ${name}, manufacturer: ${manufacturer}`);
+        } else {
+          setStatus("Medicine NOT FOUND ❌", false);
+        }
+      }catch(e){
+        setStatus("Verify call error: " + (e.message||e), false);
+        log("Verify error:", e);
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>
